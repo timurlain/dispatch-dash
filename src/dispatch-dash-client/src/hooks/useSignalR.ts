@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
+import { HttpTransportType, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import type { HubConnection } from '@microsoft/signalr';
 import type { RoundConfig, RouteSubmission, LeaderboardEntry, FeasibilityResult, BestSolution } from '../types';
 
@@ -33,7 +33,8 @@ export function useSignalR() {
 
   useEffect(() => {
     const conn = new HubConnectionBuilder()
-      .withUrl('/hub/game')
+      // No WebSockets: the Free App Service tier allows only 5 at a time, a class needs ~40 players.
+      .withUrl('/hub/game', { transport: HttpTransportType.ServerSentEvents | HttpTransportType.LongPolling })
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Warning)
       .build();

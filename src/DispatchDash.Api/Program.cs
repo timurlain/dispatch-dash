@@ -40,7 +40,10 @@ app.UseStaticFiles();
 app.MapGameEndpoints();
 app.MapRoundEndpoints();
 app.MapTileProxyEndpoints();
-app.MapHub<GameHub>("/hub/game");
+// Server-Sent Events / long polling only: the Free App Service tier allows 5 WebSockets at a time.
+app.MapHub<GameHub>("/hub/game", o => o.Transports =
+    Microsoft.AspNetCore.Http.Connections.HttpTransportType.ServerSentEvents |
+    Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling);
 
 app.MapFallbackToFile("index.html");
 
