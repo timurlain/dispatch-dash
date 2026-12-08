@@ -23,6 +23,7 @@ const roundIntros: Record<number, { emoji: string; objectives: string[]; tips: s
     ],
     tips: [
       '💡 Nenavštívená zastávka = 1000 trestných bodů!',
+      '✋ Podrž zastávku a táhni: na mapě ji pustíš na jinou zastávku (vloží se před ni), dole v řádku změníš pořadí',
     ],
   },
   2: {

@@ -17,6 +17,7 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
     setActiveVehicleId,
     toggleCustomer,
     removeCustomer,
+    moveStop,
     undo,
     canUndo,
     getVehicleLoad,
@@ -38,6 +39,22 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
       && getVehicleLoad(activeVehicleId) + demand > vehicle.capacity;
     navigator.vibrate?.(overload ? [30, 30, 30] : 10);
     toggleCustomer(customerId);
+  };
+
+  // Hold-drag on the map: drop onto a stop → insert before it on that stop's truck; drop on empty map → remove.
+  const handleStopDrop = (dragged: string, target: string | null) => {
+    if (target === null) {
+      if ([...routes.values()].some(r => r.includes(dragged))) {
+        removeCustomer(dragged);
+        navigator.vibrate?.(10);
+      }
+      return;
+    }
+    const owner = [...routes.entries()].find(([, r]) => r.includes(target));
+    if (!owner) return;
+    const [vehicleId, route] = owner;
+    moveStop(dragged, vehicleId, route.filter(id => id !== dragged).indexOf(target));
+    navigator.vibrate?.(10);
   };
 
   // Local countdown timer — ticks every second, syncs with server ticks
@@ -110,6 +127,7 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
           trafficSegments={round.trafficSegments}
           vehicleOrder={round.vehicles.map(v => v.id)}
           onCustomerClick={submitted ? () => {} : handleCustomerTap}
+          onStopDrop={submitted ? undefined : handleStopDrop}
         />
         {submitted && (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-900/50">
@@ -131,6 +149,7 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
           getVehicleDistance={getVehicleDistance}
           onSelectVehicle={setActiveVehicleId}
           onRemoveStop={removeCustomer}
+          onMoveStop={(id, index) => moveStop(id, activeVehicleId, index)}
           onUndo={undo}
           onSubmit={handleSubmit}
           onClear={reset}

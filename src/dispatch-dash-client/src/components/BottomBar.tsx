@@ -3,6 +3,7 @@ import type { RoundConfig } from '../types';
 import VehicleSelector from './VehicleSelector';
 import { VEHICLE_COLORS } from '../lib/mapHelpers';
 import { formatClock, routeTimeline } from '../lib/scoring';
+import { beginLongPressDrag, noTouchCallout } from '../lib/longPressDrag';
 
 interface Props {
   round: RoundConfig;
@@ -14,6 +15,8 @@ interface Props {
   getVehicleDistance: (id: string) => number;
   onSelectVehicle: (id: string) => void;
   onRemoveStop: (customerId: string) => void;
+  /** Moves a stop of the active truck to a new position (index counted without the stop). */
+  onMoveStop: (customerId: string, index: number) => void;
   onUndo: () => void;
   onSubmit: () => void;
   onClear: () => void;
@@ -23,10 +26,47 @@ const CONFIRM_MS = 3000;
 
 export default function BottomBar({
   round, activeVehicleId, activeRoute, totalVisited, canUndo,
-  getVehicleLoad, getVehicleDistance, onSelectVehicle, onRemoveStop, onUndo, onSubmit, onClear,
+  getVehicleLoad, getVehicleDistance, onSelectVehicle, onRemoveStop, onMoveStop, onUndo, onSubmit, onClear,
 }: Props) {
   const distance = getVehicleDistance(activeVehicleId);
-  const timeline = useMemo(() => routeTimeline(round, activeRoute), [round, activeRoute]);
+
+  // Hold a chip, then drag it sideways to reorder; the list (and its arrival times) previews the new order.
+  const [drag, setDrag] = useState<{ id: string; over: number } | null>(null);
+  const chipRefs = useRef(new Map<string, HTMLButtonElement>());
+  const suppressClickUntil = useRef(0);
+  const shownRoute = useMemo(() => {
+    if (!drag) return activeRoute;
+    const rest = activeRoute.filter(id => id !== drag.id);
+    rest.splice(drag.over, 0, drag.id);
+    return rest;
+  }, [activeRoute, drag]);
+
+  const startChipDrag = (e: React.PointerEvent, id: string) => {
+    const others = activeRoute.filter(x => x !== id);
+    let centers: number[] = [];
+    let over = activeRoute.indexOf(id);
+    beginLongPressDrag(e, {
+      onStart: () => {
+        centers = others.map(x => {
+          const r = chipRefs.current.get(x)?.getBoundingClientRect();
+          return r ? r.left + r.width / 2 : 0;
+        });
+        setDrag({ id, over });
+      },
+      onMove: x => {
+        over = centers.filter(c => c < x).length;
+        setDrag({ id, over });
+      },
+      onEnd: () => {
+        suppressClickUntil.current = Date.now() + 500;
+        setDrag(null);
+        onMoveStop(id, over);
+      },
+      onCancel: () => setDrag(null),
+    });
+  };
+
+  const timeline = useMemo(() => routeTimeline(round, shownRoute), [round, shownRoute]);
   const lateMinutes = timeline.reduce((sum, t) => sum + t.late, 0);
   const hasWindows = round.customers.some(c => c.timeWindow !== 'none');
   const activeIdx = round.vehicles.findIndex(v => v.id === activeVehicleId);
@@ -59,13 +99,17 @@ export default function BottomBar({
       {/* Stops of the active truck: tap ✕ to remove one without hunting for it on the map. */}
       <div className="flex gap-1.5 overflow-x-auto min-h-[30px] items-center" style={{ scrollbarWidth: 'none' }}>
         {activeRoute.length === 0 ? (
-          <span className="text-xs text-slate-500 px-1">Ťukni na zákazníky na mapě v pořadí, jak je kamion objede.</span>
+          <span className="text-xs text-slate-500 px-1">Ťukni na zákazníky na mapě v pořadí, jak je kamion objede. Podržením a tažením měníš pořadí.</span>
         ) : timeline.map((t, i) => (
           <button
             key={t.id}
-            onClick={() => onRemoveStop(t.id)}
-            className={`shrink-0 flex items-center gap-1 rounded-full pl-2 pr-1.5 py-0.5 text-xs font-bold text-slate-900 ${t.late > 0 ? 'ring-2 ring-red-500' : ''}`}
-            style={{ background: color }}
+            ref={el => { if (el) chipRefs.current.set(t.id, el); else chipRefs.current.delete(t.id); }}
+            onPointerDown={e => startChipDrag(e, t.id)}
+            onClick={() => { if (Date.now() > suppressClickUntil.current) onRemoveStop(t.id); }}
+            onContextMenu={e => e.preventDefault()}
+            className={`shrink-0 flex items-center gap-1 rounded-full pl-2 pr-1.5 py-0.5 text-xs font-bold text-slate-900 transition-transform ${
+              drag?.id === t.id ? 'scale-110 ring-2 ring-white shadow-lg' : t.late > 0 ? 'ring-2 ring-red-500' : ''}`}
+            style={{ background: color, ...noTouchCallout }}
             aria-label={`Odebrat zákazníka ${t.id}`}
           >
             <span>{i + 1}·{t.id}{t.window === 'morning' ? '🌅' : t.window === 'afternoon' ? '🌙' : ''}</span>

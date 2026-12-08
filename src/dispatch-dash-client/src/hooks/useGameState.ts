@@ -49,6 +49,23 @@ export function useGameState(round: RoundConfig) {
     commit(next);
   }, [routes, activeVehicleId, commit]);
 
+  /**
+   * Puts a customer at `index` of a truck's route (index counted without the customer itself),
+   * taking it off whichever route had it. One undo step; nothing happens if the order is unchanged.
+   */
+  const moveStop = useCallback((customerId: string, vehicleId: string, index: number) => {
+    const next = new Map<string, string[]>();
+    for (const [vid, route] of routes) next.set(vid, route.filter(id => id !== customerId));
+    const target = [...(next.get(vehicleId) ?? [])];
+    target.splice(Math.max(0, Math.min(index, target.length)), 0, customerId);
+    next.set(vehicleId, target);
+    const same = [...routes].every(([vid, r]) => {
+      const n = next.get(vid) ?? [];
+      return r.length === n.length && r.every((id, i) => id === n[i]);
+    });
+    if (!same) commit(next);
+  }, [routes, commit]);
+
   /** Removes a stop from whichever truck has it. */
   const removeCustomer = useCallback((customerId: string) => {
     const next = new Map(routes);
@@ -98,7 +115,7 @@ export function useGameState(round: RoundConfig) {
 
   return {
     routes, activeVehicleId, setActiveVehicleId,
-    toggleCustomer, removeCustomer, undo, canUndo: history.length > 0,
+    toggleCustomer, removeCustomer, moveStop, undo, canUndo: history.length > 0,
     getVehicleLoad, getVehicleDistance,
     totalVisited, toSubmission, reset,
   };

@@ -69,3 +69,35 @@ describe('useGameState undo', () => {
     expect(result.current.canUndo).toBe(false);
   });
 });
+
+describe('useGameState moveStop', () => {
+  it('reorders a stop within a truck and undoes it in one step', () => {
+    const { result } = setup();
+    ['A', 'B', 'C'].forEach(id => act(() => result.current.toggleCustomer(id)));
+    act(() => result.current.moveStop('C', 'V1', 0));
+    expect(result.current.routes.get('V1')).toEqual(['C', 'A', 'B']);
+    act(() => result.current.undo());
+    expect(result.current.routes.get('V1')).toEqual(['A', 'B', 'C']);
+  });
+
+  it('moves a stop to another truck before a given stop', () => {
+    const { result } = setup();
+    act(() => result.current.toggleCustomer('A'));
+    act(() => result.current.setActiveVehicleId('V2'));
+    act(() => result.current.toggleCustomer('B'));
+    act(() => result.current.toggleCustomer('C'));
+    act(() => result.current.moveStop('A', 'V2', 1));
+    expect(result.current.routes.get('V1')).toEqual([]);
+    expect(result.current.routes.get('V2')).toEqual(['B', 'A', 'C']);
+  });
+
+  it('adds an unassigned customer and ignores a no-op move', () => {
+    const { result } = setup();
+    act(() => result.current.toggleCustomer('A'));
+    act(() => result.current.moveStop('D', 'V1', 0));
+    expect(result.current.routes.get('V1')).toEqual(['D', 'A']);
+    act(() => result.current.moveStop('D', 'V1', 0));
+    act(() => result.current.undo());
+    expect(result.current.routes.get('V1')).toEqual(['A']);
+  });
+});

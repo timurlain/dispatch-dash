@@ -1,9 +1,11 @@
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useRef, useState } from 'react';
 import { Map, Source, Layer, Marker } from 'react-map-gl/maplibre';
+import type { MapRef } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import type { Customer, Depot, TrafficSegment } from '../types';
 import { SOLVERTECH_CREDIT, VEHICLE_COLORS, useMapStyle } from '../lib/mapHelpers';
+import { beginLongPressDrag, noTouchCallout } from '../lib/longPressDrag';
 
 interface Props {
   customers: Customer[];
@@ -15,10 +17,12 @@ interface Props {
   onCustomerClick?: (customerId: string) => void;
   /** Vehicle ids in display order, so colours match the truck buttons. Defaults to the routes' key order. */
   vehicleOrder?: string[];
+  /** Hold-drag of a customer ended: on another customer (its id) or on empty map (null). Absent = no dragging. */
+  onStopDrop?: (draggedId: string, targetId: string | null) => void;
 }
 
 export default function GameMap({
-  customers, depot, routes, activeVehicleId, trafficSegments, onCustomerClick, vehicleOrder,
+  customers, depot, routes, activeVehicleId, trafficSegments, onCustomerClick, vehicleOrder, onStopDrop,
 }: Props) {
   const readOnly = !onCustomerClick;
   const customerMap = useMemo(
@@ -83,10 +87,39 @@ export default function GameMap({
     return { type: 'FeatureCollection', features };
   }, [trafficSegments, customerMap]);
 
+  const mapRef = useRef<MapRef>(null);
+  const suppressClickUntil = useRef(0);
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; over: string | null } | null>(null);
+
   const handleMarkerClick = useCallback((e: React.MouseEvent, customerId: string) => {
     e.stopPropagation();
+    if (Date.now() < suppressClickUntil.current) return;
     onCustomerClick?.(customerId);
   }, [onCustomerClick]);
+
+  /** The customer under a screen point, other than the one being dragged (the ghost lets pointer events through). */
+  const stopAt = (x: number, y: number, dragged: string): string | null => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-stop-id]');
+    const id = el?.dataset.stopId ?? null;
+    return id === dragged ? null : id;
+  };
+
+  const startMarkerDrag = (e: React.PointerEvent, id: string) => {
+    if (!onStopDrop) return;
+    const pan = () => mapRef.current?.getMap().dragPan;
+    const finish = () => { pan()?.enable(); setDrag(null); };
+    beginLongPressDrag(e, {
+      onStart: (x, y) => { pan()?.disable(); setDrag({ id, x, y, over: null }); },
+      onMove: (x, y) => setDrag({ id, x, y, over: stopAt(x, y, id) }),
+      onEnd: (x, y) => {
+        suppressClickUntil.current = Date.now() + 500;
+        const over = stopAt(x, y, id);
+        finish();
+        onStopDrop(id, over);
+      },
+      onCancel: finish,
+    });
+  };
 
   const activeIdx = vehicleIds.indexOf(activeVehicleId);
   const mapStyle = useMapStyle();
@@ -96,7 +129,9 @@ export default function GameMap({
   }
 
   return (
+    <>
     <Map
+      ref={mapRef}
       initialViewState={{ bounds, fitBoundsOptions: { padding: 36 } }}
       style={{ width: '100%', height: '100%' }}
       mapStyle={mapStyle.url}
@@ -163,19 +198,25 @@ export default function GameMap({
         const rushIcon = c.isRushOrder ? '🆘' : '';
         // Customers still to serve stay on top; other trucks' stops are dimmed.
         const zIndex = own === undefined ? 3 : onActive ? 2 : 1;
-        const opacity = own !== undefined && !onActive ? 0.6 : 1;
+        const isDragged = drag?.id === c.id;
+        const isTarget = drag?.over === c.id;
+        const opacity = isDragged ? 0.3 : own !== undefined && !onActive && !isTarget ? 0.6 : 1;
 
         return (
           <Marker key={c.id} longitude={c.lon} latitude={c.lat} anchor="center" style={{ zIndex }}>
             <div
+              data-stop-id={c.id}
               onClick={readOnly ? undefined : (e) => handleMarkerClick(e, c.id)}
+              onPointerDown={readOnly ? undefined : (e) => startMarkerDrag(e, c.id)}
+              onContextMenu={e => e.preventDefault()}
               style={{
                 display: 'flex', flexDirection: 'column', alignItems: 'center',
                 cursor: readOnly ? 'default' : 'pointer', position: 'relative', opacity,
+                transform: isTarget ? 'scale(1.25)' : undefined, ...noTouchCallout,
               }}
             >
               <div style={{
-                background: bg, border: `2px solid ${border}`, borderRadius: '50%',
+                background: bg, border: isTarget ? '3px solid #ffffff' : `2px solid ${border}`, borderRadius: '50%',
                 width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center',
                 color: own ? '#0f172a' : '#e2e8f0', fontFamily: 'monospace', fontWeight: 700, fontSize: 13,
                 position: 'relative',
@@ -200,5 +241,29 @@ export default function GameMap({
         );
       })}
     </Map>
+    {drag && (
+      <div style={{
+        position: 'fixed', left: drag.x, top: drag.y - 56, transform: 'translateX(-50%)',
+        pointerEvents: 'none', zIndex: 50, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+      }}>
+        <div style={{
+          width: 36, height: 36, borderRadius: '50%', background: '#f97316', border: '2px solid #fff',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          color: '#0f172a', fontFamily: 'monospace', fontWeight: 700, fontSize: 14,
+          boxShadow: '0 4px 12px rgba(0,0,0,.5)',
+        }}>
+          {drag.id}
+        </div>
+        <span style={{
+          fontSize: 11, fontWeight: 700, color: '#fff', background: '#0f172aE6', borderRadius: 4,
+          padding: '1px 6px', whiteSpace: 'nowrap',
+        }}>
+          {drag.over
+            ? (owner.has(drag.over) ? `před ${drag.over}` : 'sem ne')
+            : (owner.has(drag.id) ? 'pustit = odebrat' : 'zrušit')}
+        </span>
+      </div>
+    )}
+    </>
   );
 }
