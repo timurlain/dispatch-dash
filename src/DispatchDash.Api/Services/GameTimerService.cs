@@ -8,11 +8,13 @@ public class GameTimerService
 {
     private readonly IHubContext<GameHub> _hubContext;
     private readonly GameManager _gameManager;
+    private readonly RouteOptimizer _optimizer;
 
-    public GameTimerService(IHubContext<GameHub> hubContext, GameManager gameManager)
+    public GameTimerService(IHubContext<GameHub> hubContext, GameManager gameManager, RouteOptimizer optimizer)
     {
         _hubContext = hubContext;
         _gameManager = gameManager;
+        _optimizer = optimizer;
     }
 
     public void StartTimer(string roomCode, int totalSeconds, int introSeconds = 3)
@@ -64,6 +66,16 @@ public class GameTimerService
 
         await _hubContext.Clients.Group(roomCode).SendAsync("RoundEnded", results);
         await _hubContext.Clients.Group($"{roomCode}-host").SendAsync("LeaderboardUpdate", leaderboard);
+
+        try
+        {
+            var best = _optimizer.GetBest(game.CurrentRound);
+            await _hubContext.Clients.Group(roomCode).SendAsync("BestSolution", best);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[GameTimer] Best solution for round {game.CurrentRound} failed: {ex.Message}");
+        }
 
         if (game.Phase == GamePhase.GameOver)
         {

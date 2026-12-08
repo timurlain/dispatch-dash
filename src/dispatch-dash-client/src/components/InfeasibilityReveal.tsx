@@ -29,8 +29,9 @@ export default function InfeasibilityReveal({ feasibility }: Props) {
         </div>
       </div>
       <p className="text-slate-400 text-sm italic">
-        Nejlepší strategie byla záměrně vynechat 1–2 zákazníky s nízkou poptávkou,
-        aby se předešlo kaskádě porušení kapacity a časových oken.
+        Přetížený kamion stojí víc než nenavštívený zákazník. Nejlepší strategie byla
+        záměrně vynechat některé zákazníky — ideálně ty s velkou poptávkou nebo daleko z cesty —
+        a zbytek obsloužit bez porušení kapacity.
         <br/><br/>
         <strong className="text-orange-400">Tohle se v reálné logistice děje každý den.</strong>
         {' '}Urgentní objednávky, poruchy, zácpy, nemoc řidiče — úkolem dispečera není najít

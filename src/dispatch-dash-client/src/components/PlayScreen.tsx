@@ -16,6 +16,9 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
     activeVehicleId,
     setActiveVehicleId,
     toggleCustomer,
+    removeCustomer,
+    undo,
+    canUndo,
     getVehicleLoad,
     getVehicleDistance,
     totalVisited,
@@ -24,6 +27,18 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
   } = useGameState(round);
 
   const [submitted, setSubmitted] = useState(false);
+
+  // Short buzz on every tap; a longer one when the truck goes over capacity (Android only).
+  const handleCustomerTap = (customerId: string) => {
+    const vehicle = round.vehicles.find(v => v.id === activeVehicleId);
+    const adding = !(routes.get(activeVehicleId) ?? []).includes(customerId);
+    const demand = round.customers.find(c => c.id === customerId)?.demand ?? 0;
+    const overload = adding && vehicle !== undefined
+      && getVehicleLoad(activeVehicleId) <= vehicle.capacity
+      && getVehicleLoad(activeVehicleId) + demand > vehicle.capacity;
+    navigator.vibrate?.(overload ? [30, 30, 30] : 10);
+    toggleCustomer(customerId);
+  };
 
   // Local countdown timer — ticks every second, syncs with server ticks
   const [localTimer, setLocalTimer] = useState<number | null>(timerSeconds);
@@ -69,7 +84,7 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
   }, [localTimer, submitted]);
 
   return (
-    <div className="h-screen flex flex-col">
+    <div className="flex flex-col" style={{ height: '100dvh' }}>
       <div className="bg-slate-800 border-b border-slate-700 px-4 py-2 flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <span className="text-orange-500 font-bold text-sm">Kolo {round.roundNumber}</span>
@@ -86,14 +101,15 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
           </span>
         )}
       </div>
-      <div className="flex-1 relative">
+      <div className="flex-1 relative min-h-0">
         <GameMap
           customers={round.customers}
           depot={round.depot}
           routes={routes}
           activeVehicleId={activeVehicleId}
           trafficSegments={round.trafficSegments}
-          onCustomerClick={submitted ? () => {} : toggleCustomer}
+          vehicleOrder={round.vehicles.map(v => v.id)}
+          onCustomerClick={submitted ? () => {} : handleCustomerTap}
         />
         {submitted && (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-900/50">
@@ -108,13 +124,16 @@ export default function PlayScreen({ round, timerSeconds, onSubmit }: Props) {
         <BottomBar
           round={round}
           activeVehicleId={activeVehicleId}
+          activeRoute={routes.get(activeVehicleId) ?? []}
           totalVisited={totalVisited}
+          canUndo={canUndo}
           getVehicleLoad={getVehicleLoad}
           getVehicleDistance={getVehicleDistance}
           onSelectVehicle={setActiveVehicleId}
+          onRemoveStop={removeCustomer}
+          onUndo={undo}
           onSubmit={handleSubmit}
           onClear={reset}
-          timerSeconds={localTimer}
         />
       )}
     </div>

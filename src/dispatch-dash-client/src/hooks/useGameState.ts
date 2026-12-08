@@ -1,42 +1,74 @@
 import { useState, useCallback, useMemo } from 'react';
 import type { RoundConfig, RouteSubmission } from '../types';
-import { calculateRouteDistance } from '../lib/scoring';
+import { routeDistanceScore } from '../lib/scoring';
+
+type Routes = Map<string, string[]>;
+
+interface Snapshot {
+  routes: Routes;
+  activeVehicleId: string;
+}
+
+const MAX_HISTORY = 50;
+
+function emptyRoutes(round: RoundConfig): Routes {
+  return new Map(round.vehicles.map(v => [v.id, []]));
+}
 
 export function useGameState(round: RoundConfig) {
-  const [routes, setRoutes] = useState<Map<string, string[]>>(
-    () => new Map(round.vehicles.map(v => [v.id, []]))
-  );
+  const [routes, setRoutes] = useState<Routes>(() => emptyRoutes(round));
   const [activeVehicleId, setActiveVehicleId] = useState(round.vehicles[0].id);
+  const [history, setHistory] = useState<Snapshot[]>([]);
 
   const customerMap = useMemo(
     () => new Map(round.customers.map(c => [c.id, c])),
     [round.customers],
   );
 
+  /** Applies a change and remembers the state before it, so it can be undone. */
+  const commit = useCallback((next: Routes) => {
+    setHistory(h => [...h.slice(-(MAX_HISTORY - 1)), { routes, activeVehicleId }]);
+    setRoutes(next);
+  }, [routes, activeVehicleId]);
+
+  /**
+   * Tap on a customer: on the active truck → remove it; elsewhere or unassigned →
+   * move it to the end of the active truck's route.
+   */
   const toggleCustomer = useCallback((customerId: string) => {
-    setRoutes(prev => {
-      const next = new Map(prev);
-      const activeRoute = [...(next.get(activeVehicleId) ?? [])];
-      const idx = activeRoute.indexOf(customerId);
-      if (idx >= 0) {
-        activeRoute.splice(idx, 1);
-        next.set(activeVehicleId, activeRoute);
-        return next;
-      }
-      // Remove from other vehicles first
+    const next = new Map(routes);
+    const activeRoute = next.get(activeVehicleId) ?? [];
+    if (activeRoute.includes(customerId)) {
+      next.set(activeVehicleId, activeRoute.filter(id => id !== customerId));
+    } else {
       for (const [vid, route] of next) {
-        const i = route.indexOf(customerId);
-        if (i >= 0) {
-          const updated = [...route];
-          updated.splice(i, 1);
-          next.set(vid, updated);
-          break;
-        }
+        if (route.includes(customerId)) next.set(vid, route.filter(id => id !== customerId));
       }
       next.set(activeVehicleId, [...(next.get(activeVehicleId) ?? []), customerId]);
-      return next;
-    });
-  }, [activeVehicleId]);
+    }
+    commit(next);
+  }, [routes, activeVehicleId, commit]);
+
+  /** Removes a stop from whichever truck has it. */
+  const removeCustomer = useCallback((customerId: string) => {
+    const next = new Map(routes);
+    let changed = false;
+    for (const [vid, route] of next) {
+      if (route.includes(customerId)) {
+        next.set(vid, route.filter(id => id !== customerId));
+        changed = true;
+      }
+    }
+    if (changed) commit(next);
+  }, [routes, commit]);
+
+  const undo = useCallback(() => {
+    const last = history[history.length - 1];
+    if (!last) return;
+    setHistory(history.slice(0, -1));
+    setRoutes(last.routes);
+    setActiveVehicleId(last.activeVehicleId);
+  }, [history]);
 
   const getVehicleLoad = useCallback((vehicleId: string) => {
     const ids = routes.get(vehicleId) ?? [];
@@ -44,10 +76,8 @@ export function useGameState(round: RoundConfig) {
   }, [routes, customerMap]);
 
   const getVehicleDistance = useCallback((vehicleId: string) => {
-    const ids = routes.get(vehicleId) ?? [];
-    const stops = ids.map(id => customerMap.get(id)!).filter(Boolean);
-    return calculateRouteDistance(round.depot, stops);
-  }, [routes, customerMap, round.depot]);
+    return routeDistanceScore(round, routes.get(vehicleId) ?? []);
+  }, [routes, round]);
 
   const totalVisited = useMemo(
     () => new Set([...routes.values()].flat()).size,
@@ -60,14 +90,16 @@ export function useGameState(round: RoundConfig) {
       .map(([vehicleId, customerIds]) => ({ vehicleId, customerIds }));
   }, [routes]);
 
+  /** Clears all routes; undoable. */
   const reset = useCallback(() => {
-    setRoutes(new Map(round.vehicles.map(v => [v.id, []])));
-    setActiveVehicleId(round.vehicles[0].id);
-  }, [round.vehicles]);
+    if (totalVisited === 0) return;
+    commit(emptyRoutes(round));
+  }, [round, totalVisited, commit]);
 
   return {
     routes, activeVehicleId, setActiveVehicleId,
-    toggleCustomer, getVehicleLoad, getVehicleDistance,
+    toggleCustomer, removeCustomer, undo, canUndo: history.length > 0,
+    getVehicleLoad, getVehicleDistance,
     totalVisited, toSubmission, reset,
   };
 }

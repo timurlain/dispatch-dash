@@ -29,7 +29,8 @@ public class FeasibilityChecker
 
         if (!isFeasible)
         {
-            var sorted = round.Customers.OrderBy(c => c.Demand).ToList();
+            // Skip the largest orders first: the fewest customers that close the gap.
+            var sorted = round.Customers.OrderByDescending(c => c.Demand).ToList();
             var unitsFreed = 0;
             var skippedCount = 0;
             foreach (var c in sorted)

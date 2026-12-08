@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
+import { DEFAULT_SCHEDULE, formatClock } from '../lib/scoring';
 import { QRCodeSVG } from 'qrcode.react';
 import { useSignalR } from '../hooks/useSignalR';
 import Leaderboard from './Leaderboard';
 import InfeasibilityReveal from './InfeasibilityReveal';
 import RoundTimerModal from './RoundTimerModal';
+import SolutionReveal from './SolutionReveal';
 
 const ROUND_DEFAULTS: Record<number, number> = { 1: 60, 2: 90, 3: 120 };
 
@@ -12,7 +14,7 @@ const WHAT_CHANGED: Record<number, { title: string; bullets: string[] }> = {
     title: 'KOLO 2 — Vítejte v realitě',
     bullets: [
       '4 kamiony s omezenou kapacitou (20 jednotek každý)',
-      'Časová okna: někteří zákazníci vyžadují ranní nebo odpolední doručení',
+      `Časová okna podle hodin: ranní zákazníci do ${formatClock(DEFAULT_SCHEDULE.morningEndMinutes)}, odpolední až od ${formatClock(DEFAULT_SCHEDULE.afternoonStartMinutes)}`,
       'Musíš chytře rozdělit zákazníky mezi vozidla',
     ],
   },
@@ -37,6 +39,7 @@ export default function HostScreen() {
     gameOver,
     feasibility,
     submissionCount,
+    bestSolutions,
     joinAsHost,
     startRound,
   } = useSignalR();
@@ -46,6 +49,14 @@ export default function HostScreen() {
   const [lastCompletedRound, setLastCompletedRound] = useState(0);
   const [showingWhatChanged, setShowingWhatChanged] = useState(false);
   const [modalRound, setModalRound] = useState<number | null>(null);
+  const [showBest, setShowBest] = useState(false);
+
+  // A new round closes the solution overlay of the previous one.
+  const [overlayRound, setOverlayRound] = useState(round?.roundNumber);
+  if (overlayRound !== round?.roundNumber) {
+    setOverlayRound(round?.roundNumber);
+    setShowBest(false);
+  }
 
   // Track when rounds complete (results come in, timer stops)
   useEffect(() => {
@@ -103,6 +114,34 @@ export default function HostScreen() {
   const isShowingResults = round !== null && timer === null && !gameOver && lastCompletedRound > 0;
   // Default fall-through is the lobby state (no round, not game over)
 
+  const bestForRound = round ? bestSolutions[round.roundNumber] : undefined;
+
+  const bestButton = round && (
+    <button
+      onClick={() => setShowBest(true)}
+      className="bg-slate-800 hover:bg-slate-700 border border-orange-500/50 text-orange-400 font-bold py-3 px-6 rounded-xl text-lg transition-colors"
+    >
+      NEJLEPŠÍ ŘEŠENÍ KOLA {round.roundNumber}
+    </button>
+  );
+
+  const bestOverlay = showBest && round && (
+    <div className="fixed inset-0 z-50 bg-slate-900/95 p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-3xl font-bold text-orange-500">Kolo {round.roundNumber}: {round.title}</h2>
+        <button
+          onClick={() => setShowBest(false)}
+          className="bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold py-2 px-6 rounded-lg text-lg"
+        >
+          ZAVŘÍT
+        </button>
+      </div>
+      <div className="flex-1 min-h-0 max-w-6xl w-full mx-auto">
+        <SolutionReveal round={round} best={bestForRound} mapHeight="70vh" />
+      </div>
+    </div>
+  );
+
   // --- Connecting ---
   if (!connected || !roomCode) {
     return (
@@ -146,8 +185,10 @@ export default function HostScreen() {
                 <p className="text-slate-400">Každé kolo mělo platné řešení. Dobře zahráno!</p>
               </div>
             )}
+            <div className="mt-6 text-center">{bestButton}</div>
           </div>
         </div>
+        {bestOverlay}
       </div>
     );
   }
@@ -243,6 +284,7 @@ export default function HostScreen() {
 
           {/* Right: What Changed card or Start button */}
           <div className="flex flex-col justify-center items-center gap-6">
+            {!showingWhatChanged && bestButton}
             {showingWhatChanged && WHAT_CHANGED[nextRound] ? (
               <div className="bg-slate-800 border border-orange-500/30 rounded-xl p-6 w-full space-y-4">
                 <h3 className="text-xl font-bold text-orange-500">
@@ -295,6 +337,7 @@ export default function HostScreen() {
           onCancel={handleModalCancel}
         />
       )}
+      {bestOverlay}
       </>
     );
   }

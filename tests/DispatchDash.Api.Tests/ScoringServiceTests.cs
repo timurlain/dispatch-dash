@@ -52,7 +52,7 @@ public class ScoringServiceTests
     }
 
     [Fact]
-    public void ScoreRoute_CapacityOverload_Gets50PenaltyPerUnit()
+    public void ScoreRoute_CapacityOverload_Gets1000PenaltyPerUnit()
     {
         var round = RoundDefinitions.Round2(); // capacity 20 per vehicle
         // Put all 68 demand on one truck (overload by 48)
@@ -63,26 +63,34 @@ public class ScoringServiceTests
 
         var result = _sut.Score(routes, round);
 
-        Assert.Equal(2400, result.CapacityPenalty); // 48 units × 50
+        Assert.Equal(48000, result.CapacityPenalty); // 48 units × 1000
     }
 
     [Fact]
-    public void ScoreRoute_TimeWindowViolation_Gets80PenaltyEach()
+    public void ScoreRoute_MorningCustomerReachedLate_PaysPerMinuteLate()
     {
         var round = RoundDefinitions.Round2();
-        // Put afternoon customer (D) first, morning customer (B) last on same route
-        // D is afternoon (should be in second half), B is morning (should be in first half)
-        // Route: D, A, C, E, F, G, H, B — B (morning) is at position 8/8 (second half) = violation
-        var routes = new List<RouteSubmission>
-        {
-            new("V1", ["D", "A", "C", "E"]),
-            new("V2", ["F", "G", "H", "B"]),  // B is morning but at position 4/4 (second half)
-        };
+        // B (Rožnov, morning) is next to the depot, but only after a tour of the far south.
+        var routes = new List<RouteSubmission> { new("V1", ["P", "Q", "R", "S", "B"]) };
 
         var result = _sut.Score(routes, round);
 
-        // B should be first half but is at end; D should be second half but is at start
-        Assert.True(result.TimeWindowPenalty > 0);
+        var b = new TravelTable(round).Timeline(
+            routes[0].CustomerIds.Select(id => round.Customers.Single(c => c.Id == id)).ToList())[^1];
+        Assert.True(b.ArrivalMinutes > round.Schedule!.MorningEndMinutes);
+        Assert.True(result.LateMinutes > 0);
+        Assert.Equal(result.LateMinutes * round.Schedule.LatePenaltyPerMinute, result.TimeWindowPenalty);
+    }
+
+    [Fact]
+    public void ScoreRoute_AfternoonCustomerReachedEarly_WaitsWithoutPenalty()
+    {
+        var round = RoundDefinitions.Round2();
+        // G (Zlín, afternoon) first: the truck arrives before the window opens and waits.
+        var timeline = new TravelTable(round).Timeline([round.Customers.Single(c => c.Id == "G")]);
+
+        Assert.Equal(round.Schedule!.AfternoonStartMinutes, timeline[0].ArrivalMinutes);
+        Assert.Equal(0, _sut.Score([new("V1", ["G"])], round).TimeWindowPenalty);
     }
 
     [Fact]
@@ -109,11 +117,9 @@ public class ScoringServiceTests
 
         var result = _sut.Score(routes, round);
 
-        // Distance = depot→A + A→depot = 2 × depot↔A distance
-        var depotToA = ScoringService.HaversineKm(
-            round.Depot.Lat, round.Depot.Lon,
-            round.Customers[0].Lat, round.Customers[0].Lon) * 1.3;
-        var expected = depotToA * 2;
-        Assert.InRange(result.RawDistanceKm, expected - 0.1, expected + 0.1);
+        // Distance = depot→A + A→depot on the road matrix (the two directions may differ)
+        var travel = new TravelTable(round);
+        var expected = travel.Km(RoadNetwork.DepotId, "A") + travel.Km("A", RoadNetwork.DepotId);
+        Assert.InRange(result.RawDistanceKm, expected - 0.01, expected + 0.01);
     }
 }

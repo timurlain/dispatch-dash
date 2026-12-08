@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import type { HubConnection } from '@microsoft/signalr';
-import type { RoundConfig, RouteSubmission, LeaderboardEntry, FeasibilityResult } from '../types';
+import type { RoundConfig, RouteSubmission, LeaderboardEntry, FeasibilityResult, BestSolution } from '../types';
 
 export interface RoundResult {
   playerId: string;
@@ -29,6 +29,7 @@ export function useSignalR() {
   const [gameOver, setGameOver] = useState(false);
   const [feasibility, setFeasibility] = useState<FeasibilityResult | null>(null);
   const [submissionCount, setSubmissionCount] = useState(0);
+  const [bestSolutions, setBestSolutions] = useState<Record<number, BestSolution>>({});
 
   useEffect(() => {
     const conn = new HubConnectionBuilder()
@@ -57,6 +58,9 @@ export function useSignalR() {
       setResults(subs);
       setTimer(null);
     });
+    conn.on('BestSolution', (best: BestSolution) =>
+      setBestSolutions(prev => ({ ...prev, [best.roundNumber]: best })),
+    );
     conn.on('LeaderboardUpdate', (lb: LeaderboardEntry[]) => setLeaderboard(lb));
     conn.on('SubmissionReceived', (_playerName: string) =>
       setSubmissionCount(prev => prev + 1),
@@ -111,6 +115,7 @@ export function useSignalR() {
     gameOver,
     feasibility,
     submissionCount,
+    bestSolutions,
     joinGame,
     joinAsHost,
     startRound,

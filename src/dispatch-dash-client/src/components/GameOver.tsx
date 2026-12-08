@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import confetti from 'canvas-confetti';
-import type { LeaderboardEntry, FeasibilityResult, ScoreResult } from '../types';
+import type { LeaderboardEntry, FeasibilityResult, ScoreResult, BestSolution, RoundConfig, RouteSubmission } from '../types';
+import SolutionReveal from './SolutionReveal';
 import InfeasibilityReveal from './InfeasibilityReveal';
 
 interface Props {
@@ -8,6 +9,10 @@ interface Props {
   playerName: string;
   feasibility?: FeasibilityResult;
   roundScores?: Record<number, ScoreResult>;
+  /** Last round's config, best solution and the player's routes, for the solution map. */
+  lastRound?: RoundConfig;
+  lastBest?: BestSolution;
+  lastMine?: RouteSubmission[];
   onPlayAgain?: () => void;
 }
 
@@ -20,7 +25,7 @@ function rankBadge(rank: number): string {
   return 'bg-slate-800 border-slate-700 text-slate-400';
 }
 
-export default function GameOver({ leaderboard, playerName, feasibility, roundScores, onPlayAgain }: Props) {
+export default function GameOver({ leaderboard, playerName, feasibility, roundScores, lastRound, lastBest, lastMine, onPlayAgain }: Props) {
   useEffect(() => {
     confetti({
       particleCount: 100,
@@ -105,6 +110,17 @@ export default function GameOver({ leaderboard, playerName, feasibility, roundSc
               {Math.round(Object.values(roundScores!).reduce((sum, s) => sum + s.totalScore, 0))}
             </span>
           </div>
+        </div>
+      )}
+
+      {lastRound && (
+        <div className="w-full max-w-md">
+          <SolutionReveal
+            round={lastRound}
+            best={lastBest}
+            mine={lastMine}
+            myScore={roundScores?.[lastRound.roundNumber]?.totalScore}
+          />
         </div>
       )}
 

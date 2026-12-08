@@ -48,7 +48,7 @@ public static class RoundDefinitions
         new("AD", "Zubri",           49.4667, 18.0933, 2, IsRushOrder: true),
     ];
 
-    public static RoundConfig Round1() => new(
+    public static RoundConfig Round1() => new RoundConfig(
         RoundNumber: 1,
         Title: "Pohodička",
         Description: "Jeden kamion, žádná omezení. Najdi nejkratší trasu.",
@@ -57,9 +57,9 @@ public static class RoundDefinitions
         Depot: DefaultDepot,
         TimerSeconds: 60,
         IntroSeconds: 11,
-        TrafficSegments: []);
+        TrafficSegments: []).WithTravel();
 
-    public static RoundConfig Round2() => new(
+    public static RoundConfig Round2() => new RoundConfig(
         RoundNumber: 2,
         Title: "Vítejte v realitě",
         Description: "4 kamiony, omezená kapacita, časová okna.",
@@ -73,9 +73,9 @@ public static class RoundDefinitions
         Depot: DefaultDepot,
         TimerSeconds: 90,
         IntroSeconds: 18,
-        TrafficSegments: []);
+        TrafficSegments: []).WithTravel();
 
-    public static RoundConfig Round3() => new(
+    public static RoundConfig Round3() => new RoundConfig(
         RoundNumber: 3,
         Title: "Typické pondělí",
         Description: "Urgentní objednávky, poruchy, zácpy. Zvládneš obsloužit všechny?",
@@ -89,7 +89,23 @@ public static class RoundDefinitions
         Depot: DefaultDepot,
         TimerSeconds: 120,
         IntroSeconds: 18,
-        TrafficSegments: [new TrafficSegment("G", "H", 2.0)]);
+        TrafficSegments: [new TrafficSegment("G", "H", 2.0)]).WithTravel();
+
+    public static readonly Schedule DaySchedule = new();
+
+    /// <summary>Attaches the day's clock and the road matrix rows of the round's own customers.</summary>
+    private static RoundConfig WithTravel(this RoundConfig round)
+    {
+        var pos = RoadNetwork.Ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        var ids = round.Customers.Select(c => c.Id).Prepend(RoadNetwork.DepotId).ToList();
+        double[][] Pick(int[][] m, double scale) =>
+            ids.Select(a => ids.Select(b => m[pos[a]][pos[b]] / scale).ToArray()).ToArray();
+        return round with
+        {
+            Schedule = DaySchedule,
+            Travel = new TravelMatrix(ids, Pick(RoadNetwork.Metres, 1000.0), Pick(RoadNetwork.Seconds, 60.0)),
+        };
+    }
 
     public static RoundConfig GetRound(int number) => number switch
     {

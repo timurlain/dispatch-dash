@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { DEFAULT_SCHEDULE as S, formatClock } from '../lib/scoring';
 import type { RoundConfig } from '../types';
 
 interface Props {
@@ -30,12 +31,13 @@ const roundIntros: Record<number, { emoji: string; objectives: string[]; tips: s
       'Teď máš 4 kamiony — přepínej mezi nimi dole',
       'Každý kamion uveze max 20 jednotek',
       'Číslo pod zastávkou = kolik jednotek chce zákazník',
-      'Přetížení kamionu = 50 trestných bodů za každou jednotku navíc',
+      'Přetížení kamionu = 1000 trestných bodů za každou jednotku navíc',
     ],
     tips: [
-      '🌅 Ranní okno — zákazník musí být v první polovině trasy',
-      '🌙 Odpolední okno — zákazník musí být v druhé polovině trasy',
-      '⚠️ Porušení časového okna = 80 trestných bodů',
+      `🕗 Kamiony vyjíždějí v ${formatClock(S.dayStartMinutes)}, každá zastávka trvá ${S.serviceMinutes} min`,
+      `🌅 Ranní zákazník — dorazit do ${formatClock(S.morningEndMinutes)}`,
+      `🌙 Odpolední zákazník — přijímá až od ${formatClock(S.afternoonStartMinutes)} (dřív se čeká)`,
+      `⏰ Každá minuta zpoždění = ${S.latePenaltyPerMinute} trestných bodů — čas příjezdu vidíš dole u zastávek`,
     ],
   },
   3: {

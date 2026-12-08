@@ -28,6 +28,23 @@ export interface TrafficSegment {
   multiplier: number;
 }
 
+/** The day's clock; times are minutes after midnight. Mirrors the server's Schedule record. */
+export interface Schedule {
+  dayStartMinutes: number;
+  serviceMinutes: number;
+  morningEndMinutes: number;
+  afternoonStartMinutes: number;
+  afternoonEndMinutes: number;
+  latePenaltyPerMinute: number;
+}
+
+/** Road km and driving minutes between the depot ("DEPOT") and the round's customers. */
+export interface TravelMatrix {
+  ids: string[];
+  km: number[][];
+  minutes: number[][];
+}
+
 export interface RoundConfig {
   roundNumber: number;
   title: string;
@@ -38,6 +55,8 @@ export interface RoundConfig {
   timerSeconds: number;
   introSeconds: number;
   trafficSegments: TrafficSegment[];
+  schedule?: Schedule | null;
+  travel?: TravelMatrix | null;
 }
 
 export interface RouteSubmission {
@@ -53,6 +72,8 @@ export interface ScoreResult {
   capacityPenalty: number;
   timeWindowPenalty: number;
   unvisitedPenalty: number;
+  /** Minutes late summed over all stops (server ≥ the real-time-window change). */
+  lateMinutes?: number;
 }
 
 export interface LeaderboardEntry {
@@ -69,6 +90,17 @@ export interface FeasibilityResult {
   capacityShortfall: number;
   theoreticalMinPenalty: number;
   explanation: string;
+}
+
+export interface BestSolution {
+  roundNumber: number;
+  routes: RouteSubmission[];
+  score: ScoreResult;
+  isProvenOptimal: boolean;
+  /** Who found it: 'TashaSolver' or 'Dispatch Dash'. */
+  source: string;
+  /** TashaSolver's routes for the round, scored by the game, shown even when they lose. */
+  tasha?: { routes: RouteSubmission[]; score: ScoreResult } | null;
 }
 
 export type GamePhase = 'waitingForPlayers' | 'playing' | 'showingResults' | 'gameOver';

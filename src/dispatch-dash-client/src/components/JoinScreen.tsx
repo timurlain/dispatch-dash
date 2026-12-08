@@ -21,6 +21,7 @@ export default function JoinScreen() {
   const [lastScore, setLastScore] = useState<ScoreResult | null>(null);
   const [lastRank, setLastRank] = useState(1);
   const [roundScores, setRoundScores] = useState<Record<number, ScoreResult>>({});
+  const [mySubmissions, setMySubmissions] = useState<Record<number, RouteSubmission[]>>({});
 
   // RoundStarting → transition to countdown
   useEffect(() => {
@@ -78,9 +79,10 @@ export default function JoinScreen() {
         });
         return;
       }
+      setMySubmissions(prev => ({ ...prev, [currentRound]: submission }));
       signalR.submitSolution(roomCode, signalR.playerId, submission);
     },
-    [roomCode, signalR],
+    [roomCode, signalR, currentRound],
   );
 
   const handleNextRound = useCallback(() => {
@@ -125,6 +127,9 @@ export default function JoinScreen() {
         score={lastScore}
         rank={lastRank}
         totalPlayers={signalR.playerCount || signalR.playerNames.length}
+        round={signalR.round ?? undefined}
+        best={signalR.bestSolutions[currentRound]}
+        mine={mySubmissions[currentRound] ?? []}
         onContinue={currentRound < 3 ? handleNextRound : undefined}
       />
     );
@@ -137,6 +142,9 @@ export default function JoinScreen() {
         playerName={name}
         feasibility={signalR.feasibility ?? undefined}
         roundScores={roundScores}
+        lastRound={signalR.round ?? undefined}
+        lastBest={signalR.round ? signalR.bestSolutions[signalR.round.roundNumber] : undefined}
+        lastMine={signalR.round ? mySubmissions[signalR.round.roundNumber] ?? [] : undefined}
         onPlayAgain={handlePlayAgain}
       />
     );

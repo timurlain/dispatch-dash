@@ -23,14 +23,23 @@ builder.Services.AddSingleton<ScoringService>();
 builder.Services.AddSingleton<FeasibilityChecker>();
 builder.Services.AddSingleton<GameManager>();
 builder.Services.AddSingleton<GameTimerService>();
+builder.Services.AddSingleton<RouteOptimizer>();
+
+// SolverTech map tiles, proxied same-origin (see TileProxyEndpoints). 200 MB in-memory cache.
+builder.Services.AddMemoryCache(o => o.SizeLimit = 200L * 1024 * 1024);
+builder.Services.AddHttpClient(TileProxyEndpoints.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
 
 var app = builder.Build();
+
+// Precompute the best solution of every round so round ends never wait for the solver.
+app.Services.GetRequiredService<RouteOptimizer>().WarmUp();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapGameEndpoints();
 app.MapRoundEndpoints();
+app.MapTileProxyEndpoints();
 app.MapHub<GameHub>("/hub/game");
 
 app.MapFallbackToFile("index.html");
