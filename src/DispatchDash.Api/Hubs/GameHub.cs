@@ -1,6 +1,7 @@
 namespace DispatchDash.Api.Hubs;
 
 using Microsoft.AspNetCore.SignalR;
+using DispatchDash.Api.Data;
 using DispatchDash.Api.Models;
 using DispatchDash.Api.Services;
 
@@ -36,6 +37,32 @@ public class GameHub : Hub
     {
         await Groups.AddToGroupAsync(Context.ConnectionId, $"{roomCode}-host");
         await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
+    }
+
+    /// <summary>
+    /// Called by a client whose connection dropped and came back: SignalR gives it a new connection id,
+    /// which is in no group. Puts it back into its room and, if a round started while it was away,
+    /// sends that round so the client does not stay on the old screen.
+    /// </summary>
+    public async Task Rejoin(string roomCode, string? playerId, int knownRound)
+    {
+        var game = _gameManager.GetGame(roomCode);
+        if (game is null)
+        {
+            await Clients.Caller.SendAsync("Error", "Room no longer exists");
+            return;
+        }
+        if (playerId is null)
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"{roomCode}-host");
+        else
+            _gameManager.UpdatePlayerConnection(roomCode, playerId, Context.ConnectionId);
+        await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
+
+        if (game.Phase == GamePhase.Playing && game.CurrentRound > knownRound)
+        {
+            var round = RoundDefinitions.GetRound(game.CurrentRound) with { TimerSeconds = game.RoundTimerSeconds ?? 0 };
+            await Clients.Caller.SendAsync("RoundStarting", round, 0);
+        }
     }
 
     public async Task StartRound(string roomCode, int? timerSeconds)

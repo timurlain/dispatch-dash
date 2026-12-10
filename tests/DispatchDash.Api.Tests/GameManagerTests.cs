@@ -51,6 +51,20 @@ public class GameManagerTests
     }
 
     [Fact]
+    public void StartRound_WhileRoundIsRunning_DoesNotSkipARound()
+    {
+        var code = _sut.CreateGame();
+        _sut.JoinGame(code, "Alice", "conn-1");
+        _sut.StartRound(code);
+
+        Assert.Null(_sut.StartRound(code));
+        Assert.Equal(1, _sut.GetGame(code)!.CurrentRound);
+
+        _sut.EndRound(code);
+        Assert.Equal(2, _sut.StartRound(code)!.RoundNumber);
+    }
+
+    [Fact]
     public void SubmitSolution_StoresSubmission()
     {
         var code = _sut.CreateGame();

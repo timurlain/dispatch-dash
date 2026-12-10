@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
+import { absoluteApiUrl } from './api';
 
 export const VEHICLE_COLORS = ['#FF6B35', '#00B4D8', '#22c55e', '#a855f7'];
 
 /**
  * SolverTech map base (TomTom Orbis tiles from our own tile server), served same-origin through
- * the API's /tiles proxy because the tile server sends no CORS headers.
+ * the API's /tiles proxy because the tile server sends no CORS headers (the API itself allows our origins).
  */
 export const SOLVERTECH_STYLE_PATH = '/tiles/styles/dark';
 
@@ -34,7 +35,7 @@ let stylePromise: Promise<MapStyleChoice> | null = null;
 export function resolveMapStyle(): Promise<MapStyleChoice> {
   if (!stylePromise) {
     registerPmtiles();
-    const url = window.location.origin + SOLVERTECH_STYLE_PATH;
+    const url = absoluteApiUrl(SOLVERTECH_STYLE_PATH);
     stylePromise = fetch(url, { signal: AbortSignal.timeout(5000) })
       .then(r => (r.ok ? { url, isSolverTech: true } : { url: FALLBACK_STYLE, isSolverTech: false }))
       .catch(() => ({ url: FALLBACK_STYLE, isSolverTech: false }));

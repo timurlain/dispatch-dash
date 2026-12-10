@@ -29,6 +29,19 @@ builder.Services.AddSingleton<RouteOptimizer>();
 builder.Services.AddMemoryCache(o => o.SizeLimit = 200L * 1024 * 1024);
 builder.Services.AddHttpClient(TileProxyEndpoints.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
 
+// The client is also served from Azure Static Web Apps on dispatch-dash.solvertech.cz (the Free App
+// Service plan cannot take a custom domain), so the API, the hub and the tile proxy accept that origin.
+// More origins (the Static Web App's own *.azurestaticapps.net address) come from Cors__Origins.
+var corsOrigins = new[] { "https://dispatch-dash.solvertech.cz" }
+    .Concat((builder.Configuration["Cors:Origins"] ?? "")
+        .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
+    .ToArray();
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .WithOrigins(corsOrigins)
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
+
 var app = builder.Build();
 
 // Precompute the best solution of every round so round ends never wait for the solver.
@@ -36,6 +49,7 @@ app.Services.GetRequiredService<RouteOptimizer>().WarmUp();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseCors();
 
 app.MapGameEndpoints();
 app.MapRoundEndpoints();

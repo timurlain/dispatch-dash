@@ -44,6 +44,8 @@ public class GameManager
     public RoundConfig? StartRound(string roomCode, int? timerOverride = null)
     {
         if (!_games.TryGetValue(roomCode, out var game)) return null;
+        // A repeated click (or a retried call after a reconnect) must not skip a round.
+        if (game.Phase == GamePhase.Playing) return null;
         game.CurrentRound++;
         if (game.CurrentRound > 3) return null;
         var round = RoundDefinitions.GetRound(game.CurrentRound);

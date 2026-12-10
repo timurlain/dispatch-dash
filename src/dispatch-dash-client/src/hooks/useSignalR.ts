@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { HttpTransportType, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import type { HubConnection } from '@microsoft/signalr';
+import { apiUrl } from '../lib/api';
 import type { RoundConfig, RouteSubmission, LeaderboardEntry, FeasibilityResult, BestSolution } from '../types';
 
 export interface RoundResult {
@@ -30,16 +31,24 @@ export function useSignalR() {
   const [feasibility, setFeasibility] = useState<FeasibilityResult | null>(null);
   const [submissionCount, setSubmissionCount] = useState(0);
   const [bestSolutions, setBestSolutions] = useState<Record<number, BestSolution>>({});
+  // Where this client belongs, so it can get back into its room after the connection drops:
+  // SignalR reconnects with a new connection id, and the server's groups know only the old one.
+  const membershipRef = useRef<{ roomCode: string; host: boolean; playerId: string | null } | null>(null);
+  const roundNumberRef = useRef(0);
+  // A submission that failed because the connection was down; sent again after the rejoin.
+  const pendingSubmitRef = useRef<[string, string, RouteSubmission[]] | null>(null);
 
   useEffect(() => {
     const conn = new HubConnectionBuilder()
       // No WebSockets: the Free App Service tier allows only 5 at a time, a class needs ~40 players.
-      .withUrl('/hub/game', { transport: HttpTransportType.ServerSentEvents | HttpTransportType.LongPolling })
-      .withAutomaticReconnect()
+      .withUrl(apiUrl('/hub/game'), { transport: HttpTransportType.ServerSentEvents | HttpTransportType.LongPolling })
+      // Keep trying for as long as the page is open (the default gives up after ~45 s).
+      .withAutomaticReconnect({ nextRetryDelayInMilliseconds: ctx => Math.min(1000 * 2 ** ctx.previousRetryCount, 5000) })
       .configureLogging(LogLevel.Warning)
       .build();
 
     conn.on('Joined', (id: string, name: string) => {
+      if (membershipRef.current) membershipRef.current.playerId = id;
       setPlayerId(id);
       setPlayerName(name);
     });
@@ -48,6 +57,7 @@ export function useSignalR() {
       setPlayerCount(count);
     });
     conn.on('RoundStarting', (config: RoundConfig, countdownSec: number) => {
+      roundNumberRef.current = config.roundNumber;
       setRound(config);
       setCountdown(countdownSec);
       setResults(null);
@@ -75,7 +85,28 @@ export function useSignalR() {
       console.error('[SignalR] Server error:', message);
     });
 
-    conn.start().then(() => setConnected(true));
+    conn.onreconnecting(() => setConnected(false));
+    conn.onreconnected(() => {
+      setConnected(true);
+      const m = membershipRef.current;
+      // A player whose join never got an answer has nothing to rejoin with.
+      if (m && (m.host || m.playerId))
+        conn.invoke('Rejoin', m.roomCode, m.host ? null : m.playerId, roundNumberRef.current)
+          .then(() => {
+            const pending = pendingSubmitRef.current;
+            if (!pending) return;
+            pendingSubmitRef.current = null;
+            return conn.invoke('SubmitSolution', ...pending);
+          })
+          .catch(console.error);
+    });
+
+    const startConnection = (): Promise<void> =>
+      conn.start().then(
+        () => setConnected(true),
+        () => new Promise<void>(r => setTimeout(r, 3000)).then(startConnection),
+      );
+    startConnection();
     connectionRef.current = conn;
 
     return () => {
@@ -84,20 +115,32 @@ export function useSignalR() {
   }, []);
 
   const joinGame = useCallback((roomCode: string, name: string) => {
-    connectionRef.current?.invoke('JoinGame', roomCode, name);
+    membershipRef.current = { roomCode, host: false, playerId: null };
+    connectionRef.current?.invoke('JoinGame', roomCode, name).catch(console.error);
   }, []);
 
   const joinAsHost = useCallback((roomCode: string) => {
-    connectionRef.current?.invoke('JoinAsHost', roomCode);
+    membershipRef.current = { roomCode, host: true, playerId: null };
+    connectionRef.current?.invoke('JoinAsHost', roomCode).catch(console.error);
   }, []);
 
-  const startRound = useCallback((roomCode: string, seconds: number) => {
-    connectionRef.current?.invoke('StartRound', roomCode, seconds);
+  /** Resolves false when the call could not reach the server (for example while reconnecting). */
+  const startRound = useCallback(async (roomCode: string, seconds: number): Promise<boolean> => {
+    try {
+      await connectionRef.current?.invoke('StartRound', roomCode, seconds);
+      return true;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
   }, []);
 
   const submitSolution = useCallback(
     (roomCode: string, pid: string, routes: RouteSubmission[]) => {
-      connectionRef.current?.invoke('SubmitSolution', roomCode, pid, routes);
+      connectionRef.current?.invoke('SubmitSolution', roomCode, pid, routes).catch(e => {
+        console.error(e);
+        pendingSubmitRef.current = [roomCode, pid, routes];
+      });
     },
     [],
   );

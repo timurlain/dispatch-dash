@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { apiUrl } from '../lib/api';
 import { DEFAULT_SCHEDULE, formatClock } from '../lib/scoring';
 import { QRCodeSVG } from 'qrcode.react';
 import { useSignalR } from '../hooks/useSignalR';
@@ -29,7 +30,29 @@ const WHAT_CHANGED: Record<number, { title: string; bullets: string[] }> = {
   },
 };
 
+/** Wraps the host screens with a strip that says when the connection is down or a start failed. */
 export default function HostScreen() {
+  const signalR = useSignalR();
+  const [startError, setStartError] = useState<string | null>(null);
+  return (
+    <>
+      <HostScreenBody signalR={signalR} onStartResult={setStartError} />
+      {(!signalR.connected || startError) && (
+        <div className="fixed top-0 inset-x-0 z-50 bg-red-700/95 text-white text-center py-2 text-lg font-semibold">
+          {!signalR.connected ? 'Spojení se serverem se obnovuje…' : startError}
+        </div>
+      )}
+    </>
+  );
+}
+
+function HostScreenBody({
+  signalR,
+  onStartResult,
+}: {
+  signalR: ReturnType<typeof useSignalR>;
+  onStartResult: (error: string | null) => void;
+}) {
   const {
     connected,
     playerCount,
@@ -42,7 +65,7 @@ export default function HostScreen() {
     bestSolutions,
     joinAsHost,
     startRound,
-  } = useSignalR();
+  } = signalR;
 
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,11 +88,14 @@ export default function HostScreen() {
     }
   }, [round, timer, lastCompletedRound]);
 
-  // Create game on mount
+  // Create the game once, on the first connection. `connected` flips back to true after every
+  // reconnect, and that must not open a new room (the hook rejoins the old one).
+  const createdRef = useRef(false);
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || createdRef.current) return;
+    createdRef.current = true;
 
-    fetch('/api/game/create', { method: 'POST' })
+    fetch(apiUrl('/api/game/create'), { method: 'POST' })
       .then(res => {
         if (!res.ok) throw new Error('Failed to create game');
         return res.json();
@@ -78,7 +104,10 @@ export default function HostScreen() {
         setRoomCode(data.roomCode);
         joinAsHost(data.roomCode);
       })
-      .catch(err => setError(err.message));
+      .catch(err => {
+        createdRef.current = false;
+        setError(err.message);
+      });
   }, [connected, joinAsHost]);
 
   const openStartModal = useCallback((roundNum: number) => {
@@ -89,10 +118,12 @@ export default function HostScreen() {
   const handleModalStart = useCallback(
     (seconds: number) => {
       if (!roomCode) return;
-      startRound(roomCode, seconds);
       setModalRound(null);
+      startRound(roomCode, seconds).then(ok =>
+        onStartResult(ok ? null : 'Kolo se nespustilo: spojení se serverem se právě obnovuje. Zkus to za pár sekund znovu.'),
+      );
     },
-    [roomCode, startRound],
+    [roomCode, startRound, onStartResult],
   );
 
   const handleModalCancel = useCallback(() => {
@@ -143,7 +174,7 @@ export default function HostScreen() {
   );
 
   // --- Connecting ---
-  if (!connected || !roomCode) {
+  if (!roomCode) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         {error ? (

@@ -62,3 +62,35 @@ jobs:
       # No Azure login here: the web app runs dispatch-dash:latest with continuous deployment on, and the
       # registry's webhook 'webappcd' tells it to pull whenever :latest is pushed (2026-12-08; the service
       # principal in AZURE_CREDENTIALS had lost its access to the subscription).
+
+  # The same client, built to talk to the App Service across origins, on Azure Static Web Apps (Free):
+  # that is what serves dispatch-dash.solvertech.cz, because the Free App Service plan cannot take a
+  # custom domain. The game server stays on dispatch-dash.azurewebsites.net.
+  deploy-web:
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build client for Static Web Apps
+        working-directory: src/dispatch-dash-client
+        env:
+          VITE_API_BASE: https://dispatch-dash.azurewebsites.net
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy to Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.SWA_DEPLOYMENT_TOKEN }}
+          action: upload
+          app_location: src/dispatch-dash-client/dist
+          skip_app_build: true
+          skip_api_build: true
